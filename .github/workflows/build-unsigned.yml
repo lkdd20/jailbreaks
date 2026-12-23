@@ -1,4 +1,4 @@
-name: Build unsigned conflict helper IPAs
+name: Build Turrit and Swiftgram with Apple tools
 
 on:
   push:
@@ -15,25 +15,29 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - name: Check out isolated build branch
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install LLVM cross compiler from Ubuntu packages
+      - name: Record actual Apple toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y clang-18 lld-18 llvm-18
-      - name: Build and validate unsigned iOS arm64 IPAs
-        run: python3 build_linux_fallback.py
-      - name: Inspect iOS Mach-O load commands
-        run: llvm-objdump-18 --macho --private-headers --dylibs-used build-llvm/ConflictCleanup
-      - name: Upload unsigned IPAs and verification manifest
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Build and validate two unsigned iOS helper IPAs
+        run: python3 build_mac_two.py
+      - name: Inspect executable and bundled icons
+        run: |
+          xcrun otool -hv -l build-mac-two/ConflictCleanup
+          xcrun otool -tvV build-mac-two/ConflictCleanup
+          find dist-mac-two -maxdepth 1 -type f -print
+      - name: Upload unsigned IPAs and validation manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ios-conflict-helpers-UNSIGNED-LLVM
-          path: dist/
+          name: ios-two-helpers-UNSIGNED-XCODE
+          path: dist-mac-two/
           if-no-files-found: error
           retention-days: 7
