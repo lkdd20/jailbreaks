@@ -14,46 +14,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  preflight:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out build source
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Check source syntax and exact target identifiers
-        run: |
-          python3 - <<'PY'
-          import ast
-          from pathlib import Path
-          script = Path("build_unsigned.py")
-          tree = ast.parse(script.read_text())
-          targets = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in n.targets))
-          assert targets == (("EgernWidget", "com.bytecrossing.Egern.EgernWidget"), ("SurgeWidget", "com.nssurge.inc.surge-ios.we"))
-          print("Source syntax and exact helper identifiers: OK")
-          PY
-
   build:
-    needs: preflight
-    runs-on: macos-15-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out isolated build branch
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Show compiler environment
+      - name: Install LLVM cross compiler from Ubuntu packages
         run: |
-          uname -m
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-      - name: Build and validate unsigned arm64 IPAs
-        run: python3 build_unsigned.py
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 lld-18 llvm-18
+      - name: Build and validate unsigned iOS arm64 IPAs
+        run: python3 build_linux_fallback.py
+      - name: Inspect iOS Mach-O load commands
+        run: llvm-objdump-18 --macho --private-headers --dylibs-used build-llvm/ConflictCleanup
       - name: Upload unsigned IPAs and verification manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ios-conflict-helpers-UNSIGNED
+          name: ios-conflict-helpers-UNSIGNED-LLVM
           path: dist/
           if-no-files-found: error
           retention-days: 7

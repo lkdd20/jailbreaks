@@ -36,3 +36,8 @@ Windows 可执行后续正规签名与 ideviceinstaller 安装、卸载，但本
 
 ## 验证边界
 构建任务只检查 arm64 可执行文件、IPA 结构、精确 Bundle ID 和无签名材料；不验证手机是否接受安装。
+
+## Linux 备用构建
+由于 GitHub macOS 编译机持续未分配，当前工作流改用 Ubuntu 官方 LLVM/LLD 18 包交叉编译同一行 C 源码。该方案不使用 Xcode 或 Apple SDK；链接描述仅记录手机系统自带 libSystem 的名称，不包含其实现或任何第三方 App 代码。
+生成的 IPA 会检查 ARM64 Mach-O、iOS 平台、18.0 最低系统、LC_MAIN 入口、两条返回指令、系统动态链接器、唯一 libSystem 依赖、无签名、精确 Bundle ID 和 ZIP 完整性。这些静态检查不能代替实机签名、安装和原 App 重装验证。
+保留 build_unsigned.py 供有 Xcode 的 Mac 对照构建；当前产物 manifest 标明 Linux LLVM/LLD 来源。
