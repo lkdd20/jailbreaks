@@ -1,0 +1,29 @@
+name: Build unsigned conflict helper IPAs
+
+on:
+  push:
+    branches:
+      - build/ios-conflict-helpers-20261224
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out isolated build branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and validate unsigned arm64 IPAs
+        run: python3 build_unsigned.py
+      - name: Upload unsigned IPAs and verification manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-conflict-helpers-UNSIGNED
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
