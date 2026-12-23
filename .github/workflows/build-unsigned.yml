@@ -9,15 +9,45 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: unsigned-conflict-helper-build
+  cancel-in-progress: true
+
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out build source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check source syntax and exact target identifiers
+        run: |
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          script = Path("build_unsigned.py")
+          tree = ast.parse(script.read_text())
+          targets = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in n.targets))
+          assert targets == (("EgernWidget", "com.bytecrossing.Egern.EgernWidget"), ("SurgeWidget", "com.nssurge.inc.surge-ios.we"))
+          print("Source syntax and exact helper identifiers: OK")
+          PY
+
   build:
-    runs-on: macos-latest
+    needs: preflight
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - name: Check out isolated build branch
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Show compiler environment
+        run: |
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Build and validate unsigned arm64 IPAs
         run: python3 build_unsigned.py
       - name: Upload unsigned IPAs and verification manifest
