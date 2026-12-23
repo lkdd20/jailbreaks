@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - name: Check out isolated build branch
@@ -39,5 +39,29 @@ jobs:
         with:
           name: ios-two-helpers-UNSIGNED-XCODE
           path: dist-mac-two/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out isolated build branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install LLVM 18 reference toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18
+      - name: Build two unsigned reference IPAs with icons
+        run: python3 build_mac_two.py --linux-reference
+      - name: Inspect reference executable
+        run: llvm-objdump-18 --macho --private-headers --disassemble build-gh-linux/ConflictCleanup
+      - name: Upload unsigned reference IPAs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-two-helpers-UNSIGNED-GH-LLVM18
+          path: dist-gh-linux/
           if-no-files-found: error
           retention-days: 7

@@ -1,7 +1,9 @@
 # Turrit / Swiftgram 临时辅助包：GitHub Apple 工具链构建
 
 本次只生成两个最小独立应用，主程序仅 return 0，不会自动扫描、删除或修复数据。
-采用 GitHub macOS、Apple clang 和 iPhoneOS SDK 构建，包含四种尺寸的普通 PNG 图标。
+XCODE 命名的包采用 GitHub macOS、Apple clang 和 iPhoneOS SDK 构建。
+LLVM18 命名的包采用 GitHub Ubuntu、LLVM/LLD 18 构建，属于并行对照版本，不使用 Xcode 或 Apple SDK。
+两种版本均包含四种尺寸的普通 PNG 图标；以 manifest.json 的实际记录为准。
 
 - TurritWidget-GH-XCODE-UNSIGNED.ipa：com.seastar.turrit.Widget；名称 Turrit Cleanup。
 - SwiftgramWidget-GH-XCODE-UNSIGNED.ipa：app.swiftgram.ios.Widget；名称 Swiftgram Cleanup。

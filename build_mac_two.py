@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build two independent, unsigned iOS registration helpers using Apple's SDK."""
+import argparse
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import struct
 import subprocess
 import sys
 import zipfile
+from create_helper_icons import make_icons
 
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / 'build-mac-two'
@@ -55,38 +57,52 @@ def inspect_binary(path):
 
 
 def main():
-    if sys.platform != 'darwin':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--linux-reference', action='store_true')
+    args = parser.parse_args()
+    linux = args.linux_reference
+    if sys.platform != 'darwin' and not linux:
         raise SystemExit('Requires macOS and the iPhoneOS SDK.')
+    WORK = ROOT / ('build-gh-linux' if linux else 'build-mac-two')
+    OUT = ROOT / ('dist-gh-linux' if linux else 'dist-mac-two')
     if WORK.exists() or OUT.exists():
         raise SystemExit('Refusing to overwrite build output.')
-    sdk = run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
+    sdk = None if linux else run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
     WORK.mkdir()
     OUT.mkdir()
     source = WORK / 'main.c'
     source.write_text('int main(int argc, char **argv) { return 0; }\n')
     executable = WORK / 'ConflictCleanup'
-    run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-O2',
-        '-isysroot', sdk, '-miphoneos-version-min=18.0', source, '-o', executable)
-    if subprocess.run(['codesign', '-d', str(executable)], capture_output=True).returncode == 0:
-        run('codesign', '--remove-signature', executable)
-    assert subprocess.run(['codesign', '-d', str(executable)], capture_output=True).returncode != 0
+    if linux:
+        stub = WORK / 'libSystem.tbd'
+        stub.write_text("--- !tapi-tbd-v3\narchs: [ arm64 ]\nplatform: ios\ninstall-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1.0.0\ncompatibility-version: 1.0.0\nexports:\n  - archs: [ arm64 ]\n    symbols: [ dyld_stub_binder ]\n...\n")
+        run('clang-18', '--target=arm64-apple-ios18.0', '-O2', '-ffreestanding',
+            '-fno-stack-protector', '-c', source, '-o', WORK / 'main.o')
+        run('ld64.lld-18', '-arch', 'arm64', '-platform_version', 'ios', '18.0', '18.0',
+            '-e', '_main', '-no_adhoc_codesign', '-o', executable, WORK / 'main.o',
+            '-L' + str(WORK), '-lSystem')
+    else:
+        run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-O2',
+            '-isysroot', sdk, '-miphoneos-version-min=18.0', source, '-o', executable)
+        if subprocess.run(['codesign', '-d', str(executable)], capture_output=True).returncode == 0:
+            run('codesign', '--remove-signature', executable)
+        assert subprocess.run(['codesign', '-d', str(executable)], capture_output=True).returncode != 0
     validation = inspect_binary(executable)
     report = {'source_commit': os.environ.get('GITHUB_SHA', 'local'),
-              'toolchain': 'Apple clang and iPhoneOS SDK on GitHub macOS',
-              'runner_os': run('sw_vers', '-productVersion'),
-              'xcode': run('xcodebuild', '-version'),
-              'sdk_version': run('xcrun', '--sdk', 'iphoneos', '--show-sdk-version'),
-              'compiler': run('xcrun', '--sdk', 'iphoneos', 'clang', '--version').splitlines()[0],
+              'toolchain': 'GitHub Ubuntu LLVM/LLD 18 reference' if linux else 'Apple clang and iPhoneOS SDK on GitHub macOS',
+              'runner_os': run('uname', '-sr') if linux else run('sw_vers', '-productVersion'),
+              'xcode': None if linux else run('xcodebuild', '-version'),
+              'sdk_version': None if linux else run('xcrun', '--sdk', 'iphoneos', '--show-sdk-version'),
+              'compiler': run('clang-18', '--version').splitlines()[0] if linux else run('xcrun', '--sdk', 'iphoneos', 'clang', '--version').splitlines()[0],
               'signed': False, 'device_tested': False,
               'binary_validation': validation, 'artifacts': []}
-    run('xcrun', 'swiftc', ROOT / 'make_helper_icons.swift', '-o', WORK / 'make-icons')
     for label, bundle_id, display_name, initials in TARGETS:
         base = WORK / label
         app = base / 'Payload' / 'ConflictCleanup.app'
         app.mkdir(parents=True)
         shutil.copyfile(executable, app / 'ConflictCleanup')
         (app / 'ConflictCleanup').chmod(0o755)
-        run(WORK / 'make-icons', initials, app)
+        make_icons(initials, app)
         info = {'CFBundleIdentifier': bundle_id, 'CFBundleName': 'ConflictCleanup',
                 'CFBundleDisplayName': display_name, 'CFBundleExecutable': 'ConflictCleanup',
                 'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0',
@@ -98,15 +114,16 @@ def main():
                                                         'UIPrerenderedIcon': False}},
                 'CFBundleIcons~ipad': {'CFBundlePrimaryIcon': {'CFBundleIconFiles': ['Icon76x76', 'Icon83.5x83.5'],
                                                              'UIPrerenderedIcon': False}},
-                'IACFUnsignedBuild': True, 'IACFBuildToolchain': 'Apple clang iPhoneOS SDK'}
+                'IACFUnsignedBuild': True, 'IACFBuildToolchain': 'GitHub LLVM 18 reference' if linux else 'Apple clang iPhoneOS SDK'}
         (app / 'Info.plist').write_bytes(plistlib.dumps(info))
-        run('plutil', '-lint', app / 'Info.plist')
+        if not linux:
+            run('plutil', '-lint', app / 'Info.plist')
         for icon in app.glob('*.png'):
             raw = icon.read_bytes()
             assert raw[:8] == b'\x89PNG\r\n\x1a\n'
             width, height = struct.unpack_from('>II', raw, 16)
             assert width == height and width in (120, 152, 167, 180)
-        ipa = OUT / (label + '-GH-XCODE-UNSIGNED.ipa')
+        ipa = OUT / (label + ('-GH-LLVM18' if linux else '-GH-XCODE') + '-UNSIGNED.ipa')
         with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
             for p in sorted((base / 'Payload').rglob('*')):
                 if p.is_file():
